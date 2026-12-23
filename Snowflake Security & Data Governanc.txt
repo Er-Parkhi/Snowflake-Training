@@ -1,0 +1,539 @@
+Snowflake Security & Data Governance module
+1. Snowflake Security Architecture
+Security Layers
+Snowflake security can be understood across several layers:
+Layer
+	
+Key Concepts
+
+Authentication
+	
+Username/password, MFA, SSO
+
+Authorization
+	
+Roles, privileges, RBAC
+
+Object Security
+	
+Ownership, GRANT, REVOKE
+
+Data Security
+	
+Masking, row access policies
+
+Data Governance
+	
+Tags, classification, sensitive data
+
+Secure Sharing
+	
+Secure views, data sharing
+ 
+2. Users
+A user represents an individual or service identity that can connect to Snowflake.
+CREATE USER analyst_user
+PASSWORD = 'StrongPassword123!'
+DEFAULT_ROLE = analyst_role
+DEFAULT_WAREHOUSE = COMPUTE_WH;
+Useful commands:
+SHOW USERS;
+ 
+DESCRIBE USER analyst_user;
+ 
+ALTER USER analyst_user SET DEFAULT_ROLE = analyst_role;
+3. Roles
+A role is a collection of privileges.
+Instead of granting permissions directly to every user:
+User → Role → Privileges → Objects
+Example:
+CREATE ROLE analyst_role;
+ 
+GRANT ROLE ACC_ADMIN TO USER analyst_user;
+ 
+4. Role Hierarchy
+Snowflake supports role inheritance.
+Example:
+ACCOUNTADMIN
+    |
+SECURITYADMIN
+    |
+DATA_ADMIN
+    |
+ANALYST
+If DATA_ADMIN inherits privileges from ANALYST, the data administrator receives the analyst's privileges.
+Example:
+GRANT ROLE analyst_role TO ROLE data_admin_role;
+This creates:
+DATA_ADMIN
+   ↓
+ANALYST
+ 
+5. RBAC — Role-Based Access Control
+RBAC means permissions are assigned to roles, and roles are assigned to users.
+Recommended model
+Users
+ ↓
+Functional Roles
+ ↓
+Access Roles
+ ↓
+Privileges
+ ↓
+Snowflake Objects
+Example:
+john
+ ↓
+sales_analyst
+ ↓
+sales_read_role
+ ↓
+SELECT
+ ↓
+SALES_DB.SALES.SALES_ORDERS
+This is easier to manage than granting permissions individually to users.
+ 
+6. Privileges
+Privileges define what a role is allowed to do.
+Common privileges:
+Privilege
+	
+Purpose
+
+SELECT
+	
+Read data
+
+INSERT
+	
+Insert data
+
+UPDATE
+	
+Modify rows
+
+DELETE
+	
+Delete rows
+
+USAGE
+	
+Access database/schema/warehouse
+
+CREATE TABLE
+	
+Create tables
+
+CREATE VIEW
+	
+Create views
+
+OPERATE
+	
+Start/stop warehouse
+
+OWNERSHIP
+	
+Full ownership
+ 
+Example:
+GRANT USAGE ON DATABASE SALES_DB TO ROLE analyst_role;
+ 
+GRANT USAGE ON SCHEMA SALES_DB.PUBLIC TO ROLE analyst_role;
+ 
+GRANT SELECT ON TABLE SALES_DB.PUBLIC.ORDERS
+TO ROLE analyst_role;
+ 
+7. GRANT / REVOKE
+Grant access
+GRANT SELECT
+ON TABLE SALES_DB.PUBLIC.ORDERS
+TO ROLE analyst_role;
+Revoke access
+REVOKE SELECT
+ON TABLE SALES_DB.PUBLIC.ORDERS
+FROM ROLE analyst_role;
+Grant all tables in a schema
+GRANT SELECT
+ON ALL TABLES IN SCHEMA SALES_DB.PUBLIC
+TO ROLE analyst_role;
+Future tables
+GRANT SELECT
+ON FUTURE TABLES IN SCHEMA SALES_DB.PUBLIC
+TO ROLE analyst_role;
+The future grant concept is particularly important for production environments.
+ 
+8. Ownership
+Every Snowflake object has an owner.
+The owner generally has the ability to manage the object and grant privileges on it.
+Check ownership:
+SHOW TABLES IN SCHEMA SALES_DB.PUBLIC;
+Transfer ownership:
+GRANT OWNERSHIP
+ON TABLE SALES_DB.PUBLIC.ORDERS
+TO ROLE data_admin_role;
+Ownership should be assigned carefully because it is significantly more powerful than ordinary access privileges.
+ 
+ 
+9. Least Privilege
+The principle of least privilege means:
+Give users only the permissions they actually need to perform their job.
+For example, an analyst who only needs to read sales data should receive:
+USAGE on database
+USAGE on schema
+SELECT on required tables/views
+They should not automatically receive:
+OWNERSHIP
+DROP
+CREATE
+DELETE
+ACCOUNTADMIN
+Training scenario
+Give three users different responsibilities:
+Data Engineer
+   → INSERT / UPDATE / CREATE
+ 
+Analyst
+   → SELECT
+ 
+Security Administrator
+   → Security and access management
+Students should implement the appropriate roles and privileges.
+ 
+ 
+ 
+ 
+10. Authentication
+Authentication answers:
+Who are you?
+Authorization answers:
+What are you allowed to do?
+Snowflake authentication can include:
+Username/password
+Multi-factor authentication
+SSO
+Federated authentication
+Key-pair authentication for programmatic access
+OAuth-based authentication
+ 
+11. MFA — Multi-Factor Authentication
+MFA adds an additional authentication factor beyond the password.
+Typical flow:
+Username
+  ↓
+Password
+  ↓
+MFA Verification
+  ↓
+Snowflake
+MFA is particularly important for privileged accounts.
+Security recommendation
+Avoid routine use of:
+ACCOUNTADMIN
+for normal development or data analysis. Use dedicated roles instead.
+12. SSO Overview
+Single Sign-On (SSO) allows users to authenticate through an organization's identity provider.
+Typical architecture:
+User
+↓
+Corporate Identity Provider
+↓
+Authentication
+↓
+Snowflake
+Examples of identity providers include enterprise IAM/identity platforms.
+Benefits:
+Centralized authentication
+Existing corporate credentials
+Centralized user lifecycle
+Easier employee offboarding
+Reduced password management
+Enterprise security policies
+ 
+Data Governance
+13. Data Classification
+Data classification identifies the sensitivity and business importance of data.
+A simple classification model:
+Classification
+	
+Example
+
+
+Public
+	
+Product catalog
+
+
+Internal
+	
+Employee reports
+
+
+Confidential
+	
+Sales information
+
+
+Restricted
+	
+Customer PII
+
+
+Highly Restricted
+	
+Financial/regulated information
+Example:
+CUSTOMER
+├── CUSTOMER_ID → Internal
+├── NAME        → Confidential
+├── EMAIL       → Sensitive
+├── PHONE       → Sensitive
+└── CREDIT_CARD → Highly Restricted
+Classification helps determine what security controls should be applied.
+ 
+14. Data Access Policies
+Data access policies control who can access data and under what conditions.
+Typical architecture:
+User
+↓
+Role
+↓
+Access Policy
+↓
+Data
+Policies can be combined with:
+Roles
+Masking policies
+Row access policies
+Tags
+Secure views
+ 
+15. Masking Policies
+Masking protects sensitive column values.
+For example:
+Original
+EMAIL
+----------------------
+rahul@example.com
+amit@example.com
+Masked
+EMAIL
+----------------------
+r****@example.com
+a***@example.com
+Example:
+CREATE OR REPLACE MASKING POLICY email_mask
+AS (val STRING)
+RETURNS STRING ->
+ CASE
+   WHEN CURRENT_ROLE() IN ('DATA_ADMIN')
+     THEN val
+   ELSE '********'
+ END;
+Apply it:
+ALTER TABLE CUSTOMER
+MODIFY COLUMN EMAIL
+SET MASKING POLICY email_mask;
+This allows different users to see different representations of the same data.
+ 
+16. Row Access Policies
+Masking policies protect columns.
+Row access policies control rows.
+Example:
+SALES table
+ 
+REGION       SALES
+-----------  ------
+INDIA        100000
+USA          150000
+UK            80000
+An India analyst might see:
+INDIA        100000
+while a global manager sees:
+INDIA        100000
+USA          150000
+UK            80000
+Conceptually:
+User
+↓
+Role
+↓
+Row Access Policy
+↓
+Allowed Rows
+17. Secure Views
+A secure view can be used to expose controlled data without exposing unnecessary underlying implementation details.
+Example:
+CREATE SECURE VIEW customer_secure_vw AS
+SELECT
+   CUSTOMER_ID,
+   NAME,
+   EMAIL
+FROM CUSTOMER;
+Grant access to the view rather than directly exposing the base table:
+GRANT SELECT
+ON VIEW customer_secure_vw
+TO ROLE analyst_role;
+Typical architecture:
+Base Tables
+    ↓
+Secure View
+    ↓
+Analyst Role
+    ↓
+User
+ 
+18. Tagging
+Tags allow organizations to attach metadata to Snowflake objects and columns.
+For example:
+TAG: DATA_CLASSIFICATION
+VALUE: CONFIDENTIAL
+Another example:
+TAG: PII
+VALUE: TRUE
+Tags can be applied to:
+Databases
+Schemas
+Tables
+Views
+Columns
+Other supported Snowflake objects
+Example:
+CREATE TAG DATA_CLASSIFICATION;
+ 
+ALTER TABLE CUSTOMER
+MODIFY COLUMN EMAIL
+SET TAG DATA_CLASSIFICATION = 'SENSITIVE';
+Tagging becomes especially useful in enterprise governance because security and governance teams can identify sensitive assets consistently.
+ 
+19. Sensitive Data Protection
+A complete sensitive-data protection strategy can combine:
+Data Classification
+       ↓
+      Tags
+       ↓
+  Access Controls
+       ↓
+ 
+↓                        ↓
+Masking       Row Access
+↓                      ↓
+Column        Row-level
+Protection    Protection
+             ↓
+  Secure Views
+Example enterprise scenario
+Suppose a customer table contains:
+CUSTOMER_ID
+NAME
+EMAIL
+PHONE
+CITY
+SALARY
+Implement:
+CUSTOMER_ID → Analysts can see
+NAME        → Analysts can see
+EMAIL       → Masked
+PHONE       → Masked
+CITY        → Analysts can see
+SALARY      → Restricted
+Then create:
+ANALYST_ROLE
+    ↓
+Secure View
+    ↓
+Masking Policy
+    ↓
+Row Access Policy
+    ↓
+Customer Data
+ 
+Hands-on Labs
+Lab 1 — Create Users and Roles
+Create DATA_ADMIN
+Create DATA_ANALYST
+Create DATA_ENGINEER
+Create users
+Assign users to roles
+Verify role hierarchy
+Lab 2 — Implement RBAC
+Create:
+SALES_DB
+└── PUBLIC
+     ├── CUSTOMERS
+     ├── ORDERS
+     └── PRODUCTS
+Give the analyst:
+USAGE database
+USAGE schema
+SELECT tables
+Do not give:
+INSERT
+UPDATE
+DELETE
+OWNERSHIP
+Lab 3 — GRANT and REVOKE
+Students should:
+Grant SELECT.
+Test access.
+Revoke SELECT.
+Test again.
+Grant access through another role.
+Test inherited privileges.
+Lab 4 — Role Hierarchy
+Implement:
+ACCOUNTADMIN
+     |
+SECURITYADMIN
+     |
+DATA_ADMIN
+     |
+DATA_ANALYST
+Test privilege inheritance.
+Lab 5 — Masking Policy
+Create a customer table containing:
+CUSTOMER_ID
+NAME
+EMAIL
+PHONE
+Create a masking policy so:
+DATA_ADMIN → Full email
+DATA_ANALYST → Masked email
+Lab 6 — Row Access Policy
+Create regional sales data:
+REGION
+SALES_AMOUNT
+Configure:
+INDIA_ANALYST → INDIA rows
+US_ANALYST    → US rows
+GLOBAL_ADMIN  → All rows
+Lab 7 — Secure View
+Create a secure view that exposes only:
+CUSTOMER_ID
+NAME
+CITY
+MASKED_EMAIL
+Grant analysts access only to the view.
+Lab 9 — End-to-End Governance
+Build the complete solution:
+                USER
+                  |
+                ROLE
+                  |
+             RBAC / GRANT
+                  |
+         ┌────────┴────────┐
+         ↓                 ↓
+  ROW ACCESS POLICY   MASKING POLICY
+         ↓                 ↓
+         └────────┬────────┘
+                  ↓
+             SECURE VIEW
+                  ↓
+            CUSTOMER DATA
+                  ↑
+                TAGS
+                  ↑
+           CLASSIFICATION
+ 
+ 

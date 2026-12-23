@@ -1,0 +1,118 @@
+-- Lab 1: Snowpipe — Automatic File Ingestion from S3
+-- Co-authored with CoCo
+
+------------------------------------------------------
+-- STEP 1: Create database and schema
+------------------------------------------------------
+CREATE OR REPLACE DATABASE SNOWPIPE_LAB;
+CREATE OR REPLACE SCHEMA SNOWPIPE_LAB.RAW;
+
+USE DATABASE SNOWPIPE_LAB;
+USE SCHEMA RAW;
+
+------------------------------------------------------
+-- STEP 2: Create the target table
+------------------------------------------------------
+CREATE OR REPLACE TABLE ORDERS (
+    ORDER_ID       NUMBER,
+    CUSTOMER_ID    NUMBER,
+    PRODUCT_ID     NUMBER,
+    ORDER_AMOUNT   NUMBER(10,2),
+    ORDER_DATE     DATE,
+    STATUS         VARCHAR
+);
+DESC TABLE ORDERS;
+------------------------------------------------------
+-- STEP 3: Create CSV file format
+------------------------------------------------------
+CREATE OR REPLACE FILE FORMAT ORDERS_CSV_FORMAT
+    TYPE = CSV
+    SKIP_HEADER = 1;
+
+------------------------------------------------------
+-- STEP 4: Create external S3 stage
+-- NOTE: Replace <your_storage_integration> with your
+-- actual storage integration, or use credentials directly.
+------------------------------------------------------
+CREATE OR REPLACE STAGE ORDERS_S3_STAGE
+    URL = 's3://ps01/SP/'
+    STORAGE_INTEGRATION = INT_SNOWPIPE_AWS3
+    FILE_FORMAT = ORDERS_CSV_FORMAT;
+
+------------------------------------------------------
+-- STEP 5: Verify stage access (list files)
+------------------------------------------------------
+LIST @ORDERS_S3_STAGE;
+
+------------------------------------------------------
+-- STEP 6: Create Snowpipe with auto-ingest enabled
+------------------------------------------------------
+CREATE OR REPLACE PIPE ORDERS_PIPE
+    AUTO_INGEST = TRUE
+    AS
+    COPY INTO ORDERS
+    FROM @ORDERS_S3_STAGE
+    FILE_FORMAT = ORDERS_CSV_FORMAT;
+
+------------------------------------------------------
+-- STEP 7: Get the SQS notification channel ARN
+-- Configure this ARN in your S3 bucket event notifications
+-- (ObjectCreated events) to enable auto-ingest.
+------------------------------------------------------
+SHOW PIPES LIKE 'ORDERS_PIPE';
+-- The notification_channel column contains the SQS ARN.
+
+------------------------------------------------------
+-- STEP 8: Manual refresh (loads existing files before
+-- event notifications are configured)
+------------------------------------------------------
+ALTER PIPE ORDERS_PIPE REFRESH;
+
+------------------------------------------------------
+-- STEP 9: Verify data loaded
+------------------------------------------------------
+SELECT COUNT(*) FROM ORDERS;
+SELECT * FROM ORDERS LIMIT 10;
+
+------------------------------------------------------
+-- STEP 10: Check Snowpipe load history
+------------------------------------------------------
+SELECT *
+FROM TABLE(INFORMATION_SCHEMA.PIPE_USAGE_HISTORY(
+    DATE_RANGE_START => DATEADD('DAY', -1, CURRENT_TIMESTAMP()),
+    PIPE_NAME       => 'SNOWPIPE_LAB.RAW.ORDERS_PIPE'
+));
+
+-- Copy history for the table
+SELECT *
+FROM TABLE(INFORMATION_SCHEMA.COPY_HISTORY(
+    TABLE_NAME      => 'ORDERS',
+    START_TIME      => DATEADD('DAY', -1, CURRENT_TIMESTAMP())
+));
+
+------------------------------------------------------
+-- PRACTICE QUESTION ANSWERS
+------------------------------------------------------
+
+-- Q1: What happens if the same file is uploaded twice?
+--   Snowpipe will NOT reload it. It tracks loaded files
+--   using file metadata (path + size + last_modified) for 14 days.
+
+-- Q2: How does Snowpipe identify previously loaded files?
+--   Via internal load metadata that stores the file path,
+--   size, and ETag/last-modified timestamp. Files matching
+--   a previously loaded entry are skipped.
+
+-- Q3: Difference between COPY INTO and Snowpipe?
+--   COPY INTO: user-triggered, batch, uses a virtual warehouse.
+--   Snowpipe: event-driven, continuous, uses serverless compute.
+
+-- Q4: How can you monitor Snowpipe failures?
+--   - SYSTEM$PIPE_STATUS('ORDERS_PIPE')
+--   - COPY_HISTORY / PIPE_USAGE_HISTORY views
+--   - VALIDATE_PIPE_LOAD function
+--   - Error notifications via SYSTEM$PIPE_FORCE_RESUME
+
+-- Q5: What is the purpose of the S3 event notification?
+--   S3 sends an ObjectCreated event to the Snowpipe SQS queue,
+--   which triggers Snowpipe to automatically load the new file.

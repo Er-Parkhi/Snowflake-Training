@@ -1,0 +1,209 @@
+Module: Semi-Structured Data Processing in Snowflake
+1. Semi-Structured Data Fundamentals
+JSON, Avro, Parquet and XML overview
+Structured vs. semi-structured data
+Snowflake VARIANT, OBJECT, and ARRAY
+Schema-on-read vs. schema-on-write
+Loading semi-structured data into Snowflake
+Understanding nested JSON structures
+2. JSON Navigation
+Dot Notation
+Used to navigate JSON objects.
+SELECT data:customer_id
+FROM json_data;
+For nested objects:
+SELECT data:customer.address.city
+FROM json_data;
+Bracket Notation
+Useful when JSON keys contain spaces, special characters, or when dynamic key access is required.
+SELECT data['customer_id']
+FROM json_data;
+Nested example:
+SELECT data['customer']['address']['city']
+FROM json_data;
+3. Working with Arrays
+Example JSON:
+{
+"customer_id": 1001,
+ "name": "Rahul",
+ "orders": [
+   {
+    "order_id": 5001,
+     "items": [
+      {"product": "Laptop", "qty": 1},
+      {"product": "Mouse", "qty": 2}
+     ]
+   }
+ ]
+}
+Access an array element:
+SELECT data:orders[0].order_id
+FROM json_data;
+4. FLATTEN Function
+FLATTEN converts elements of an array or object into individual rows.
+SELECT
+  f.value:order_id::NUMBER AS order_id
+FROM json_data,
+LATERAL FLATTEN(input => data:orders) f;
+5. LATERAL FLATTEN
+For multiple nested arrays:
+SELECT
+  data:customer_id::NUMBER AS customer_id,
+   o.value:order_id::NUMBER AS order_id,
+  i.value:product::STRING AS product,
+  i.value:qty::NUMBER AS quantity
+FROM json_data,
+LATERAL FLATTEN(input => data:orders) o,
+LATERAL FLATTEN(input => o.value:items) i;
+ 
+Hands-on Labs
+Lab 1 — Load JSON Files
+Students create:
+CREATE OR REPLACE FILE FORMAT json_format
+TYPE = JSON;
+Create an internal/external stage and load JSON files.
+CREATE OR REPLACE TABLE raw_json (
+   data VARIANT
+);
+Load:
+COPY INTO raw_json
+FROM @json_stage
+FILE_FORMAT = (FORMAT_NAME = json_format);
+ 
+Lab 2 — Store JSON in VARIANT
+Students inspect:
+SELECT *
+FROM raw_json;
+Then:
+SELECT
+  data:customer_id::NUMBER,
+   data:name::STRING
+FROM raw_json;
+ 
+Lab 3 — Query Nested JSON
+Extract:
+Customer ID
+Customer name
+Order ID
+Product
+Quantity
+Using both dot and bracket notation.
+ 
+Lab 4 — Parse Arrays
+Practice:
+SELECT data:orders
+FROM raw_json;
+Then access individual array elements:
+SELECT data:orders[0]
+FROM raw_json;
+ 
+Lab 5 — Parse Objects
+Extract nested attributes:
+SELECT
+  data:customer_id::NUMBER AS customer_id,
+  data:customer.address.city::STRING AS city
+FROM raw_json;
+ 
+Lab 6 — FLATTEN
+Convert:
+Customer
+  ↓
+Orders[]
+  ↓
+Order
+into:
+Customer_ID | Order_ID
+------------|---------
+1001        | 5001
+1001        | 5002
+ 
+Lab 7 — Nested FLATTEN
+Convert:
+Customer
+  ↓
+Orders[]
+  ↓
+Items[]
+into:
+CUSTOMER_ID | ORDER_ID | PRODUCT  | QTY
+------------|----------|----------|----
+1001        | 5001     | Laptop   | 1
+1001        | 5001     | Mouse    | 2
+1001        | 5002     | Keyboard | 1
+This should be the main practical exercise for the module.
+ 
+Lab 8 — Semi-Structured → Relational
+Create normalized tables:
+CUSTOMER
+---------
+CUSTOMER_ID
+NAME
+ 
+ORDERS
+------
+ORDER_ID
+CUSTOMER_ID
+ 
+ORDER_ITEMS
+-----------
+ORDER_ID
+PRODUCT
+QTY
+Use FLATTEN to populate the relational tables from the original VARIANT column.
+ 
+Lab 9 — Load and Query Parquet
+Create a Parquet file format:
+CREATE OR REPLACE FILE FORMAT parquet_format
+TYPE = PARQUET;
+Load/query Parquet data and demonstrate:
+SELECT *
+FROM @parquet_stage
+(
+   FILE_FORMAT => 'parquet_format'
+);
+Also demonstrate conversion between semi-structured and relational representations.
+Discussion Topics
+Semi-Structured Data Architecture
+Discuss a typical architecture:
+API / Application
+      ↓
+JSON / Events
+      ↓
+AWS S3 / Cloud Storage
+      ↓
+Snowflake Stage
+      ↓
+VARIANT
+      ↓
+FLATTEN / Transformation
+      ↓
+Relational Tables
+      ↓
+BI / Analytics / ML
+Real-Time Data Processing Use Cases
+Examples:
+Customer events
+E-commerce orders
+Application logs
+IoT telemetry
+Payment events
+Clickstream data
+API responses
+Mobile application events
+API and Event Data Processing
+Example:
+REST API
+  ↓
+JSON Response
+  ↓
+S3 / Streaming Layer
+  ↓
+Snowflake
+  ↓
+VARIANT
+  ↓
+FLATTEN
+  ↓
+Analytics Tables
+ 
+ 
